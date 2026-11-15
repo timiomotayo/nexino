@@ -4,13 +4,17 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "routes": "hono routes src/app.ts",
+    "snapshot": "hono snapshot src/app.ts",
+    "batch": "hono batch - src/app.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.3",
     "hono": "^4.13.16"
   },
   "devDependencies": {
+    "@hono/cli": "^1.0.0-rc.9",
     "@types/node": "^26.1.1",
     "tsx": "^4.23.0",
     "typescript": "^7.0.2"
