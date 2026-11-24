@@ -5,12 +5,14 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "routes": "hono routes src/app.ts",
-    "snapshot": "hono snapshot src/app.ts",
-    "batch": "hono batch - src/app.ts"
+    "routes": "hono routes src/app.ts -e ai -e @ai-sdk/openai",
+    "snapshot": "hono snapshot src/app.ts -e ai -e @ai-sdk/openai",
+    "batch": "hono batch - src/app.ts -e ai -e @ai-sdk/openai"
   },
   "dependencies": {
+    "@ai-sdk/openai": "^4.0.122",
     "@hono/node-server": "^2.1.3",
+    "ai": "^7.0.181",
     "hono": "^4.13.16"
   },
   "devDependencies": {

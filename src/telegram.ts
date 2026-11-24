@@ -1,10 +1,13 @@
 import { timingSafeEqual } from 'node:crypto'
+import { openai } from '@ai-sdk/openai'
+import { generateText } from 'ai'
 import { Hono } from 'hono'
 
 // Only the fields this bot reads. Full shape: https://core.telegram.org/bots/api#update
 type Message = {
   message_id: number
   chat: { id: number }
+  text?: string
 }
 
 type Update = {
@@ -13,6 +16,10 @@ type Update = {
 }
 
 const TELEGRAM_API = 'https://api.telegram.org'
+// Telegram rejects sendMessage text longer than this.
+const TELEGRAM_MAX_TEXT = 4096
+// A small, cheap model. Override with OPENAI_MODEL without changing code.
+const DEFAULT_MODEL = 'gpt-5.4-nano'
 
 const telegram = new Hono()
 
@@ -20,8 +27,8 @@ const telegram = new Hono()
 telegram.post('/webhook', async (c) => {
   const token = process.env.TELEGRAM_BOT_TOKEN
   const secret = process.env.TELEGRAM_WEBHOOK_SECRET
-  if (!token || !secret) {
-    console.error('TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET must be set')
+  if (!token || !secret || !process.env.OPENAI_API_KEY) {
+    console.error('TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET and OPENAI_API_KEY must be set')
     return c.text('Server misconfigured', 500)
   }
 
@@ -38,11 +45,13 @@ telegram.post('/webhook', async (c) => {
     return c.text('Bad Request', 400)
   }
 
-  // Echo: copyMessage resends any message kind (text, photo, sticker, voice...)
-  // back to the same chat. Other update types (edits, callbacks...) are ignored.
+  // Other update types (edits, callbacks...) are ignored.
   const message = update.message
   if (message) {
-    await echo(token, message)
+    const reply = message.text
+      ? await generateReply(message.text)
+      : 'I can only read text messages for now.'
+    await sendMessage(token, message.chat.id, reply)
   }
 
   // Always answer 200 once the update is accepted: any other status makes
@@ -50,24 +59,37 @@ telegram.post('/webhook', async (c) => {
   return c.body(null, 200)
 })
 
-async function echo(token: string, message: Message) {
+async function generateReply(userText: string) {
   try {
-    const res = await fetch(`${TELEGRAM_API}/bot${token}/copyMessage`, {
+    const { text } = await generateText({
+      model: openai(process.env.OPENAI_MODEL || DEFAULT_MODEL),
+      instructions:
+        'You are Nexino, a friendly assistant chatting on Telegram. ' +
+        'Reply concisely in plain text, without Markdown.',
+      prompt: userText,
+      // Stay well inside Telegram's webhook wait so a slow model can't stall updates.
+      timeout: 30_000,
+    })
+    return text.trim() || "Sorry, I couldn't come up with a reply."
+  } catch (err) {
+    console.error(`generateText failed: ${(err as Error).message}`)
+    return 'Sorry, something went wrong. Please try again.'
+  }
+}
+
+async function sendMessage(token: string, chatId: number, text: string) {
+  try {
+    const res = await fetch(`${TELEGRAM_API}/bot${token}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: message.chat.id,
-        from_chat_id: message.chat.id,
-        message_id: message.message_id,
-      }),
+      body: JSON.stringify({ chat_id: chatId, text: text.slice(0, TELEGRAM_MAX_TEXT) }),
     })
     const result = (await res.json()) as { ok: boolean; description?: string }
     if (!result.ok) {
-      // e.g. service messages and invoices can't be copied
-      console.error(`copyMessage failed: ${result.description}`)
+      console.error(`sendMessage failed: ${result.description}`)
     }
   } catch (err) {
-    console.error(`copyMessage request error: ${(err as Error).message}`)
+    console.error(`sendMessage request error: ${(err as Error).message}`)
   }
 }
 
