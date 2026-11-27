@@ -2,6 +2,13 @@
 
 Run `npx hono --help` first, and use the CLI instead of a dev server.
 
+## Railway environment variables
+
+Never copy the local `TRIGGER_SECRET_KEY` to Railway. The value in `.env` is a development key (`tr_dev_...`) and must not reach production.
+
+- When syncing environment variables from `.env` to Railway (for example with the Railway skill), exclude `TRIGGER_SECRET_KEY`: don't set, overwrite, or delete it on Railway, and don't report it as out of sync.
+- Railway's `TRIGGER_SECRET_KEY` is a production key (`tr_prod_...`) that the user manages separately. Change it only when the user explicitly asks to change that variable on Railway.
+
 <!-- TRIGGER.DEV SKILLS START -->
 ## Trigger.dev agent skills
 
