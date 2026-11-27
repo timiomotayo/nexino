@@ -2,13 +2,13 @@
   "name": "nexino",
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
+    "dev": "tsx watch --env-file-if-exists=.env src/index.ts",
     "build": "tsc -p tsconfig.build.json",
     "dev:trigger": "trigger dev",
     "start": "node dist/index.js",
-    "routes": "hono routes src/app.ts -e ai -e @ai-sdk/openai",
-    "snapshot": "hono snapshot src/app.ts -e ai -e @ai-sdk/openai",
-    "batch": "hono batch - src/app.ts -e ai -e @ai-sdk/openai"
+    "routes": "hono routes src/app.ts -e ai -e @ai-sdk/openai -e @trigger.dev/sdk",
+    "snapshot": "hono snapshot src/app.ts -e ai -e @ai-sdk/openai -e @trigger.dev/sdk",
+    "batch": "hono batch - src/app.ts -e ai -e @ai-sdk/openai -e @trigger.dev/sdk"
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.122",
