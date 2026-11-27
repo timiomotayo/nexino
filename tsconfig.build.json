@@ -1,0 +1,11 @@
+{
+  // App build for Railway: compiles only the server, so dist/index.js stays
+  // at the path `npm start` expects. Trigger.dev tasks are built by the
+  // Trigger.dev CLI, not by tsc.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "./src"
+  },
+  "include": ["src"],
+  "exclude": ["node_modules", "src/trigger"]
+}

@@ -3,7 +3,8 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsc",
+    "build": "tsc -p tsconfig.build.json",
+    "dev:trigger": "trigger dev",
     "start": "node dist/index.js",
     "routes": "hono routes src/app.ts -e ai -e @ai-sdk/openai",
     "snapshot": "hono snapshot src/app.ts -e ai -e @ai-sdk/openai",
@@ -12,12 +13,15 @@
   "dependencies": {
     "@ai-sdk/openai": "^4.0.122",
     "@hono/node-server": "^2.1.3",
+    "@trigger.dev/sdk": "4.8.10",
     "ai": "^7.0.181",
     "hono": "^4.13.16"
   },
   "devDependencies": {
     "@hono/cli": "^1.0.0-rc.9",
+    "@trigger.dev/build": "4.8.10",
     "@types/node": "^26.1.1",
+    "trigger.dev": "4.8.10",
     "tsx": "^4.23.0",
     "typescript": "^7.0.2"
   }
