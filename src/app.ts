@@ -1,10 +1,9 @@
 import { Hono } from 'hono'
-import telegram from './telegram.js'
 import testAi from './test-ai.js'
 
 const app = new Hono()
 
-app.route('/telegram', telegram)
+// Telegram messages are handled by the Trigger.dev agent in src/trigger/telegram-agent.ts.
 app.route('/test', testAi) // temporary public test route
 
 app.get('/', (c) => {
