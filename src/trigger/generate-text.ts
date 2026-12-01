@@ -8,7 +8,7 @@ export const generateTextTask = task({
   maxDuration: 60,
   run: async (payload: { prompt: string }) => {
     const { text, usage } = await generateText({
-      model: openai(process.env.OPENAI_MODEL || 'gpt-5.4-nano'),
+      model: openai(process.env.OPENAI_MODEL || 'gpt-5.6-sol'),
       instructions: 'Reply concisely in plain text, without Markdown.',
       prompt: payload.prompt,
     })

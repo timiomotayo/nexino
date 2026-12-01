@@ -1,6 +1,8 @@
 import { openai } from '@ai-sdk/openai'
 import { webhooks } from '@trigger.dev/sdk'
 import { chat, defaultStorage } from '@trigger.dev/sdk/ai'
+import { stepCountIs } from 'ai'
+import { WEB_TOOLS_INSTRUCTIONS, webTools } from './web-tools.js'
 
 // Only the fields this agent reads. Full shape: https://core.telegram.org/bots/api#update
 type TelegramUpdate = {
@@ -70,16 +72,22 @@ export const telegramAgent = chat.agent({
   id: 'telegram-agent',
   system:
     'You are Nexino, a friendly assistant chatting on Telegram. ' +
-    'Reply concisely in plain text, without Markdown.',
+    'Reply concisely in plain text, without Markdown.\n\n' +
+    WEB_TOOLS_INSTRUCTIONS,
   channels: [telegramChannel],
+  // Declared here (not only on streamText) so tool results survive across turns.
+  tools: webTools,
   // Conversation memory without a database: the platform keeps each chat's transcript
   // as a snapshot and reloads it when a new run continues the conversation.
   // (This is also the default; it's set here to make the choice explicit.)
   storage: defaultStorage,
-  run: async ({ messages, signal, streamText }) =>
+  run: async ({ messages, tools, signal, streamText }) =>
     streamText({
-      model: openai(process.env.OPENAI_MODEL || 'gpt-5.4-nano'),
+      model: openai(process.env.OPENAI_MODEL || 'gpt-5.6-sol'),
       messages,
+      tools,
+      // Room for search -> data lookup -> a retry or two, then the final answer.
+      stopWhen: stepCountIs(8),
       abortSignal: signal,
     }),
 })
