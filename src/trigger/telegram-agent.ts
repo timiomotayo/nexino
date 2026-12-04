@@ -83,6 +83,24 @@ function toInbound(message: TelegramMessage): string | UIMessage {
   return { id: `telegram-${message.chat.id}-${message.message_id}`, role: 'user', parts }
 }
 
+// "/new" (or "/new@BotName" in groups) wipes the chat's memory so the next message starts fresh.
+const NEW_CHAT_COMMAND = /^\/new(@\w+)?$/i
+
+function isNewChatCommand(message: UIMessage | undefined) {
+  if (message?.role !== 'user') return false
+  const text = message.parts.map((part) => (part.type === 'text' ? part.text : '')).join('')
+  return NEW_CHAT_COMMAND.test(text.trim())
+}
+
+// The Telegram chat id inside a session key ('telegram-{chat id}', set by the channel below).
+function telegramChatIdOf(chatId: string) {
+  const match = /^telegram-(-?\d+)$/.exec(chatId)
+  return match ? Number(match[1]) : undefined
+}
+
+// Chats whose current turn is a "/new" command, so run() skips the model.
+const resettingChats = new Set<string>()
+
 // Files the agent shared with shareFile during this reply.
 function sharedFilesOf(message: UIMessage): SharedFile[] {
   const files: SharedFile[] = []
@@ -188,8 +206,24 @@ export const telegramAgent = chat.agent({
   // as a snapshot and reloads it when a new run continues the conversation.
   // (This is also the default; it's set here to make the choice explicit.)
   storage: defaultStorage,
-  run: async ({ messages, tools, signal, streamText }) =>
-    streamText({
+  // "/new": clear the whole history (including the command itself) before run(), and
+  // confirm directly, since no model reply is generated for it.
+  onTurnStart: async ({ chatId, uiMessages }) => {
+    if (!isNewChatCommand(uiMessages.at(-1))) return
+    chat.history.set([])
+    resettingChats.add(chatId)
+    const telegramChatId = telegramChatIdOf(chatId)
+    if (telegramChatId) {
+      await callTelegram('sendMessage', {
+        chat_id: telegramChatId,
+        text: "Memory cleared. Let's start fresh!",
+      }).catch(() => {})
+    }
+  },
+  run: async ({ chatId, messages, tools, signal, streamText }) => {
+    // Returning nothing skips the model: no reply and nothing added to the history.
+    if (resettingChats.delete(chatId)) return
+    return streamText({
       model: openai(process.env.OPENAI_MODEL || 'gpt-5.6-sol'),
       messages,
       tools,
@@ -197,5 +231,6 @@ export const telegramAgent = chat.agent({
       // share the result), so allow more than a web lookup needs.
       stopWhen: stepCountIs(20),
       abortSignal: signal,
-    }),
+    })
+  },
 })
