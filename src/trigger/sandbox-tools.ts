@@ -198,6 +198,8 @@ You have a private workspace computer (Linux, Python, Node.js) for working with 
   images are also shown to you directly, so you can read them without the workspace.
 - To change, convert, analyse or create files: loadTelegramFile, then runCommand (install any
   libraries you need with pip or npm) and writeFile for scripts. Save results in output/.
+- Do exactly what the user asked, and nothing more. Don't add labels, watermarks, disclaimers
+  or other content to their files unless they ask for it.
 - To give the user a file, call shareFile; it is sent right after your reply. Never claim you sent
   a file unless shareFile succeeded.
 - The workspace is temporary: it is deleted after ${IDLE_STOP_MINUTES} idle minutes. If a result
