@@ -31,3 +31,4 @@ lerna-debug.log*
 .trigger
 .firecrawl
 .neon
+.claude/settings.local.json

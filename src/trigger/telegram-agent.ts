@@ -29,7 +29,9 @@ type TelegramMessage = {
   photo?: { file_id: string; file_size?: number }[]
 }
 
-type TelegramUpdate = { update_id: number; message?: TelegramMessage }
+// The Hono webhook (src/telegram.ts) forwards only updates from private chats with people
+// who linked their account, and adds the Clerk user they linked to.
+type TelegramUpdate = { update_id: number; message?: TelegramMessage; clerk_user_id?: string }
 
 // Telegram rejects sendMessage text longer than this.
 const TELEGRAM_MAX_TEXT = 4096
@@ -92,10 +94,12 @@ function isNewChatCommand(message: UIMessage | undefined) {
   return NEW_CHAT_COMMAND.test(text.trim())
 }
 
-// The Telegram chat id inside a session key ('telegram-{chat id}', set by the channel below).
-function telegramChatIdOf(chatId: string) {
-  const match = /^telegram-(-?\d+)$/.exec(chatId)
-  return match ? Number(match[1]) : undefined
+// The Telegram chat a channel message came from. The runtime stamps each channel message
+// with the externalUserId inbound() returned (the sender's Telegram id), and in a private
+// chat, the only kind the Hono webhook forwards, the chat id is the sender's id.
+function telegramChatIdOf(message: UIMessage | undefined) {
+  const id = (message?.metadata as { externalUserId?: string } | undefined)?.externalUserId
+  return id && /^\d+$/.test(id) ? Number(id) : undefined
 }
 
 // Chats whose current turn is a "/new" command, so run() skips the model.
@@ -112,9 +116,9 @@ function sharedFilesOf(message: UIMessage): SharedFile[] {
   return files
 }
 
-// Hosted inbound webhook. Telegram sends the secret_token given to setWebhook in this
-// header on every request; Trigger.dev rejects deliveries without it. update_id
-// de-duplicates Telegram's retries.
+// Hosted inbound webhook. The Hono webhook forwards linked users' updates here with this
+// shared secret in the header; Trigger.dev rejects deliveries without it. update_id
+// de-duplicates retries.
 export const telegramEndpoint = webhooks.endpoint.define({
   id: 'telegram',
   source: webhooks.custom<TelegramUpdate>({
@@ -130,10 +134,11 @@ export const telegramEndpoint = webhooks.endpoint.define({
 const telegramChannel = chat.channels.custom({
   id: 'telegram',
   endpoint: telegramEndpoint,
-  // Only new messages start turns; edits, joins and other updates are recorded as FILTERED.
-  filter: 'event.message != null',
-  // One durable session (and one transcript) per Telegram chat.
-  key: 'telegram-{event.message.chat.id}',
+  // Only new messages from linked users start turns; anything else is recorded as FILTERED.
+  // Without a Clerk user id the key below would collapse into one shared session.
+  filter: "event.message != null && event.clerk_user_id startsWith 'user_'",
+  // One durable session (one transcript, one workspace) per Clerk user.
+  key: 'clerk-{event.clerk_user_id}',
   // A message with neither text nor a file (a sticker, a location...) maps to an empty
   // message, which runs no turn.
   inbound: (event) => ({
@@ -200,7 +205,7 @@ export const telegramAgent = chat.agent({
     SANDBOX_TOOLS_INSTRUCTIONS,
   channels: [telegramChannel],
   // Declared here (not only on streamText) so tool results survive across turns. Resolved
-  // per turn because the workspace tools are scoped to the chat.
+  // per turn because the workspace tools are scoped to the session, i.e. the Clerk user.
   tools: ({ chatId }) => ({ ...webTools, ...sandboxTools(chatId) }),
   // Conversation memory without a database: the platform keeps each chat's transcript
   // as a snapshot and reloads it when a new run continues the conversation.
@@ -212,7 +217,7 @@ export const telegramAgent = chat.agent({
     if (!isNewChatCommand(uiMessages.at(-1))) return
     chat.history.set([])
     resettingChats.add(chatId)
-    const telegramChatId = telegramChatIdOf(chatId)
+    const telegramChatId = telegramChatIdOf(uiMessages.at(-1))
     if (telegramChatId) {
       await callTelegram('sendMessage', {
         chat_id: telegramChatId,
