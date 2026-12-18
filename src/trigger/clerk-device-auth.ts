@@ -20,7 +20,7 @@ export type DeviceAuthorization = {
 }
 
 export type PollResult =
-  | { status: 'approved'; clerkUserId: string }
+  | { status: 'approved'; clerkUserId: string; email?: string }
   | { status: 'pending' }
   // Clerk asked us to poll less often.
   | { status: 'slow_down' }
@@ -81,10 +81,11 @@ async function postForm(url: string, body: Record<string, string>) {
   return { status: res.status, data: (await res.json().catch(() => ({}))) as Record<string, unknown> }
 }
 
-// Starts a request. Only `openid` is requested: we just need to know who approved.
+// Starts a request. `openid` tells us who approved; `email` adds their address to the ID
+// token so the bot can say which account was connected.
 export async function startDeviceAuthorization(): Promise<DeviceAuthorization> {
   const { device_authorization_endpoint } = await clerkMetadata()
-  const { status, data } = await postForm(device_authorization_endpoint!, { scope: 'openid' })
+  const { status, data } = await postForm(device_authorization_endpoint!, { scope: 'openid email' })
   if (status !== 200 || typeof data.device_code !== 'string') {
     throw new Error(`Clerk device authorization failed (HTTP ${status}): ${String(data.error ?? 'unknown error')}`)
   }
@@ -100,7 +101,7 @@ export async function pollDeviceAuthorization(deviceCode: string): Promise<PollR
   })
 
   if (status === 200 && typeof data.id_token === 'string') {
-    return { status: 'approved', clerkUserId: clerkUserIdOf(data.id_token, issuer) }
+    return { status: 'approved', ...identityOf(data.id_token, issuer) }
   }
   switch (data.error) {
     case 'authorization_pending':
@@ -116,19 +117,21 @@ export async function pollDeviceAuthorization(deviceCode: string): Promise<PollR
   }
 }
 
-// The ID token's `sub` is the Clerk user id. The token came straight from Clerk's token
-// endpoint over TLS, so checking its issuer and audience is enough here (OpenID Connect
-// Core 3.1.3.7); the signature would need checking if it reached us any other way.
-function clerkUserIdOf(idToken: string, issuer: string) {
+// The ID token's `sub` is the Clerk user id, and `email` their address (thanks to the
+// email scope). The token came straight from Clerk's token endpoint over TLS, so checking
+// its issuer and audience is enough here (OpenID Connect Core 3.1.3.7); the signature would
+// need checking if it reached us any other way.
+function identityOf(idToken: string, issuer: string) {
   const payload = JSON.parse(Buffer.from(idToken.split('.')[1] ?? '', 'base64url').toString('utf8')) as {
     iss?: string
     aud?: string | string[]
     sub?: string
+    email?: string
   }
   const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud]
   if (payload.iss !== issuer || !audiences.includes(process.env.CLERK_OAUTH_CLIENT_ID)) {
     throw new Error('Clerk ID token has an unexpected issuer or audience')
   }
   if (!payload.sub?.startsWith('user_')) throw new Error('Clerk ID token has no user id')
-  return payload.sub
+  return { clerkUserId: payload.sub, email: payload.email }
 }

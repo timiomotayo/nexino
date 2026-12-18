@@ -32,9 +32,9 @@ export const telegramLink = task({
     await callTelegram('sendMessage', {
       chat_id: chatId,
       text:
-        'Connect your account to start chatting with Nexino.\n\n' +
-        `1. Open ${auth.verification_uri}\n` +
-        `2. Enter the code ${auth.user_code}, sign in and approve.\n\n` +
+        'Connect your account to start chatting.\n\n' +
+        `Open this link and sign in: ${link}\n\n` +
+        `Or go to ${auth.verification_uri} and enter the code ${auth.user_code}\n\n` +
         `The code expires in ${minutes} minutes.`,
       reply_markup: { inline_keyboard: [[{ text: 'Connect account', url: link }]] },
     })
@@ -53,7 +53,9 @@ export const telegramLink = task({
       logger.info('Linked Telegram account', { telegramUserId, clerkUserId: outcome.clerkUserId })
       await callTelegram('sendMessage', {
         chat_id: chatId,
-        text: "You're connected! Send me a message to get started.",
+        text: outcome.email
+          ? `You're connected as ${outcome.email}. Send me a message to get started.`
+          : "You're connected! Send me a message to get started.",
       })
       return { linked: true, clerkUserId: outcome.clerkUserId }
     }
