@@ -1,11 +1,14 @@
 import { Hono } from 'hono'
-import telegram from './telegram.js'
+import linq from './channels/linq.js'
+import telegram from './channels/telegram.js'
 
 const app = new Hono()
 
-// Telegram's webhook: checks the sender is linked to a Clerk user, then hands the message
-// to the Trigger.dev agent in src/trigger/telegram-agent.ts.
+// Each chat platform's webhook: checks the sender is linked to a Clerk user with the Pro
+// plan (src/channels/gate.ts), then hands the message to the Trigger.dev agent in
+// src/trigger/agent.ts.
 app.route('/telegram', telegram)
+app.route('/linq', linq)
 
 app.onError((err, c) => {
   console.error(`${c.req.method} ${c.req.path} failed: ${err.message}`)

@@ -1,7 +1,7 @@
 import { Daytona, type DaytonaV0Client } from '@daytona/sdk'
 import { tool } from 'ai'
 import { z } from 'zod'
-import { downloadTelegramFile, TELEGRAM_MAX_UPLOAD_BYTES } from './telegram-api.js'
+import { downloadUserFile } from '../messaging/index.js'
 
 // A per-chat Daytona sandbox (an isolated Linux computer) where the agent works on files:
 // it loads what the user sent, runs commands and scripts, and shares results back.
@@ -14,6 +14,8 @@ const MAX_OUTPUT_CHARS = 8000
 // The sandbox stops after this many idle minutes and is deleted as soon as it stops
 // (autoDeleteInterval 0), so an abandoned chat never leaves a sandbox running.
 const IDLE_STOP_MINUTES = 15
+// Largest file shareFile sends; Telegram's bot upload limit, and well within iMessage's.
+const MAX_SHARE_BYTES = 50 * 1024 * 1024
 
 let client: Daytona | undefined
 function daytona() {
@@ -84,22 +86,22 @@ function errorResult(err: unknown) {
   return { ok: false as const, error: (err as Error).message }
 }
 
-// What shareFile returns; the Telegram channel reads it from the reply and sends the file.
+// What shareFile returns; the chat channel reads it from the reply and sends the file.
 export type SharedFile = { ok: true; sandboxId: string; path: string; filename: string; caption?: string }
 
 export function sandboxTools(chatId: string) {
   return {
-    loadTelegramFile: tool({
+    loadFile: tool({
       description:
         'Copy a file the user sent in this chat into your workspace, so you can process it ' +
-        'with runCommand. Use the file id from the attachment note in their message.',
+        'with runCommand. Use the file ref from the attachment note in their message.',
       inputSchema: z.object({
-        fileId: z.string().describe('The telegram file id from the attachment note.'),
+        fileRef: z.string().describe('The file ref from the attachment note, e.g. "telegram:AbC123".'),
         filename: z.string().describe('File name to save as, e.g. "contract.pdf".'),
       }),
-      execute: async ({ fileId, filename }) => {
+      execute: async ({ fileRef, filename }) => {
         try {
-          const data = await downloadTelegramFile(fileId)
+          const data = await downloadUserFile(fileRef)
           // Keep only the base name so a path in `filename` can't escape files/.
           const path = `${HOME}/files/${filename.split(/[\\/]/).pop() || 'file'}`
           const { fresh } = await withSandbox(chatId, (sandbox) =>
@@ -168,7 +170,7 @@ export function sandboxTools(chatId: string) {
           const { result: sandbox } = await withSandbox(chatId, async (sandbox) => {
             const info = await sandbox.fs.getFileDetails(path)
             if (info.isDir) throw new Error(`${path} is a folder; share a file (zip it first)`)
-            if (info.size > TELEGRAM_MAX_UPLOAD_BYTES) throw new Error('File is over the 50 MB send limit')
+            if (info.size > MAX_SHARE_BYTES) throw new Error('File is over the 50 MB send limit')
             return sandbox
           })
           return {
@@ -186,7 +188,7 @@ export function sandboxTools(chatId: string) {
   }
 }
 
-// Reads a shared file back out of its sandbox, for the channel to send to Telegram.
+// Reads a shared file back out of its sandbox, for the channel to send to the user.
 export async function readSharedFile(file: SharedFile) {
   const sandbox = await daytona().get(file.sandboxId)
   return new Uint8Array(await sandbox.fs.downloadFile(file.path))
@@ -194,9 +196,9 @@ export async function readSharedFile(file: SharedFile) {
 
 export const SANDBOX_TOOLS_INSTRUCTIONS = `
 You have a private workspace computer (Linux, Python, Node.js) for working with files.
-- Files the user sends appear in their message as an attachment note with a file id. PDFs and
+- Files the user sends appear in their message as an attachment note with a file ref. PDFs and
   images are also shown to you directly, so you can read them without the workspace.
-- To change, convert, analyse or create files: loadTelegramFile, then runCommand (install any
+- To change, convert, analyse or create files: loadFile, then runCommand (install any
   libraries you need with pip or npm) and writeFile for scripts. Save results in output/.
 - Do exactly what the user asked, and nothing more. Don't add labels, watermarks, disclaimers
   or other content to their files unless they ask for it.

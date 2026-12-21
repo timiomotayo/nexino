@@ -1,4 +1,5 @@
-// Telegram Bot API helpers shared by the agent's channel and its tools.
+// Telegram Bot API helpers, used by the webhook route, the link task, the agent's channel and
+// its tools.
 // Never log request URLs here: they contain the bot token.
 
 const TELEGRAM_API = 'https://api.telegram.org'
@@ -9,7 +10,7 @@ export const TELEGRAM_MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
 function botToken() {
   const token = process.env.TELEGRAM_BOT_TOKEN
-  if (!token) throw new Error('TELEGRAM_BOT_TOKEN is not set in this Trigger.dev environment')
+  if (!token) throw new Error('TELEGRAM_BOT_TOKEN is not set')
   return token
 }
 
