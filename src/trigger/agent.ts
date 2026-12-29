@@ -1,9 +1,11 @@
 import { openai } from '@ai-sdk/openai'
+import * as Sentry from '@sentry/node'
 import { chat, defaultStorage } from '@trigger.dev/sdk/ai'
 import { stepCountIs, type UIMessage } from 'ai'
 import { linqChannel } from './channels/linq.js'
 import { notifySender } from './channels/shared.js'
 import { telegramChannel } from './channels/telegram.js'
+import { runContext } from './init.js'
 import { SANDBOX_TOOLS_INSTRUCTIONS, sandboxTools } from './sandbox-tools.js'
 import { WEB_TOOLS_INSTRUCTIONS, webTools } from './web-tools.js'
 
@@ -47,6 +49,12 @@ export const nexinoAgent = chat.agent({
     chat.history.set([])
     resettingChats.add(chatId)
     await notifySender(uiMessages.at(-1), "Memory cleared. Let's start fresh!").catch(() => {})
+  },
+  // A failed turn (the model call, a hook) doesn't fail the run: the user gets the channel's
+  // error message and the chat carries on. Report it, since the run itself still succeeds.
+  onTurnComplete: async ({ ctx, error, turn }) => {
+    if (error === undefined) return
+    Sentry.captureException(error, { tags: { ...runContext(ctx).tags, turn } })
   },
   run: async ({ chatId, messages, tools, signal, streamText }) => {
     // Returning nothing skips the model: no reply and nothing added to the history.

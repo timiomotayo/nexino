@@ -32,3 +32,6 @@ lerna-debug.log*
 .firecrawl
 .neon
 .claude/settings.local.json
+
+# build output
+dist/

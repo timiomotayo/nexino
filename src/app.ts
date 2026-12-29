@@ -1,3 +1,4 @@
+import * as Sentry from '@sentry/node'
 import { Hono } from 'hono'
 import linq from './channels/linq.js'
 import telegram from './channels/telegram.js'
@@ -12,6 +13,7 @@ app.route('/linq', linq)
 
 app.onError((err, c) => {
   console.error(`${c.req.method} ${c.req.path} failed: ${err.message}`)
+  Sentry.captureException(err)
   return c.text('Internal Server Error', 500)
 })
 

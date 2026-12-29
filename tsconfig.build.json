@@ -4,7 +4,12 @@
   // Trigger.dev CLI, not by tsc.
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "rootDir": "./src"
+    "rootDir": "./src",
+    // Source maps for Sentry (uploaded by scripts/sentry-sourcemaps.mjs), so stack traces
+    // point at the TypeScript source. "/" keeps the build folder's path out of them.
+    "sourceMap": true,
+    "inlineSources": true,
+    "sourceRoot": "/"
   },
   "include": ["src"],
   "exclude": ["node_modules", "src/trigger"]
