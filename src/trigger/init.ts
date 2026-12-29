@@ -19,9 +19,17 @@ export function runContext(ctx: { task: { id: string }; run: { id: string } }) {
   return { tags: { task: ctx.task.id, run_id: ctx.run.id } }
 }
 
-// Runs that fail after their retries.
-tasks.onFailure(async ({ ctx, error }) => {
-  Sentry.captureException(error, runContext(ctx))
+// Agent sessions are named after the Clerk user they belong to ("telegram-user_…",
+// "linq-user_…"), so the Clerk user id can be read from the chat id.
+export function clerkUserIdIn(chatId: unknown) {
+  return typeof chatId === 'string' ? chatId.match(/user_[A-Za-z0-9]+/)?.[0] : undefined
+}
+
+// Runs that fail after their retries. The Clerk user id, when the run has one, counts the
+// error toward that person in Sentry's Users column; nothing else from the payload is sent.
+tasks.onFailure(async ({ ctx, error, payload }) => {
+  const clerkUserId = clerkUserIdIn((payload as { chatId?: unknown } | undefined)?.chatId)
+  Sentry.captureException(error, { ...runContext(ctx), ...(clerkUserId && { user: { id: clerkUserId } }) })
   await Sentry.flush(2000)
 })
 

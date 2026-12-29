@@ -5,7 +5,7 @@ import { stepCountIs, type UIMessage } from 'ai'
 import { linqChannel } from './channels/linq.js'
 import { notifySender } from './channels/shared.js'
 import { telegramChannel } from './channels/telegram.js'
-import { runContext } from './init.js'
+import { clerkUserIdIn, runContext } from './init.js'
 import { SANDBOX_TOOLS_INSTRUCTIONS, sandboxTools } from './sandbox-tools.js'
 import { WEB_TOOLS_INSTRUCTIONS, webTools } from './web-tools.js'
 
@@ -45,6 +45,10 @@ export const nexinoAgent = chat.agent({
   // "/new": clear the whole history (including the command itself) before run(), and
   // confirm directly, since no model reply is generated for it.
   onTurnStart: async ({ chatId, uiMessages }) => {
+    // Errors during this turn (model calls, tools, file sends) count toward this person in
+    // Sentry's Users column. Only the Clerk id is sent.
+    const clerkUserId = clerkUserIdIn(chatId)
+    Sentry.setUser(clerkUserId ? { id: clerkUserId } : null)
     if (!isNewChatCommand(uiMessages.at(-1))) return
     chat.history.set([])
     resettingChats.add(chatId)
