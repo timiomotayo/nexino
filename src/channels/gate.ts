@@ -41,12 +41,18 @@ export async function gateMessage(options: {
   // Errors in the rest of this request count toward this person in Sentry's Users column.
   // Only the Clerk id is sent: no phone number, email or name.
   if (clerkUserId) Sentry.setUser({ id: clerkUserId })
+  // One log line per message: what the gate decided, never the message itself.
+  const log = (outcome: 'sign_in_started' | 'forwarded' | 'upgrade_prompted') =>
+    Sentry.logger.info('Message gated', { platform: chat.platform, outcome })
   if (!clerkUserId) {
     await startLinking(externalUserId, chat)
+    log('sign_in_started')
   } else if (await hasProPlan(clerkUserId)) {
     await forward(clerkUserId)
+    log('forwarded')
   } else {
     await sendUpgradeLink(chat)
+    log('upgrade_prompted')
   }
 }
 

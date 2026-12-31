@@ -116,6 +116,7 @@ export const telegramChannel = chat.channels.custom({
         const data = await readSharedFile(file)
         const sent = await sendTelegramDocument(chatId, { data, filename: file.filename, caption: file.caption })
         ref = String(sent.message_id)
+        Sentry.logger.info('File sent', { platform: 'telegram', bytes: data.byteLength })
       } catch (err) {
         console.error(`Sending ${file.filename} failed: ${(err as Error).message}`)
         Sentry.captureException(err, { tags: { platform: 'telegram', operation: 'send_file' } })

@@ -1,3 +1,4 @@
+import * as Sentry from '@sentry/node'
 import { Hono } from 'hono'
 import { isLinqOptOut, type LinqMessageEvent, linq, linqMediaOf, linqTextOf } from '../messaging/linq.js'
 import { forwardToAgent, gateMessage, requireEnv } from './gate.js'
@@ -25,6 +26,7 @@ linqRoute.post('/webhook', async (c) => {
     }) as unknown as LinqMessageEvent
   } catch {
     // Linq doesn't retry 4xx responses, so a forged or garbled request ends here.
+    Sentry.logger.warn('Webhook rejected', { platform: 'linq', reason: 'invalid_signature' })
     return c.text('Invalid signature', 401)
   }
 
@@ -43,9 +45,15 @@ linqRoute.post('/webhook', async (c) => {
 
   // Linq stops all sends to someone who texts STOP (and the like), so don't answer those.
   const text = linqTextOf(event)
-  if (isLinqOptOut(text)) return c.body(null, 200)
+  if (isLinqOptOut(text)) {
+    Sentry.logger.info('Message ignored', { platform: 'linq', reason: 'opt_out' })
+    return c.body(null, 200)
+  }
   // Nothing the agent can use (a reaction-only or app message, for example).
-  if (!text && linqMediaOf(event).length === 0) return c.body(null, 200)
+  if (!text && linqMediaOf(event).length === 0) {
+    Sentry.logger.info('Message ignored', { platform: 'linq', reason: 'empty' })
+    return c.body(null, 200)
+  }
 
   await gateMessage({
     externalUserId: message.sender_handle.handle,
