@@ -31,7 +31,6 @@
   "devDependencies": {
     "@hono/cli": "^1.0.0-rc.9",
     "@sentry/cli": "^4.9.0",
-    "@sentry/esbuild-plugin": "^11.29.0",
     "@trigger.dev/build": "4.8.10",
     "@types/node": "^26.1.1",
     "@types/pg": "^8.23.1",

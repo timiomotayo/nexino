@@ -1,5 +1,4 @@
-import { sentryEsbuildPlugin } from '@sentry/esbuild-plugin'
-import { esbuildPlugin } from '@trigger.dev/build/extensions'
+import { spawnSync } from 'node:child_process'
 import { defineConfig } from '@trigger.dev/sdk'
 
 export default defineConfig({
@@ -19,16 +18,19 @@ export default defineConfig({
   maxDuration: 3600,
   build: {
     extensions: [
-      // Uploads the tasks' source maps to the nexino-trigger Sentry project on deploy, so
-      // stack traces show the TypeScript source. Without SENTRY_AUTH_TOKEN it skips the upload.
-      esbuildPlugin(
-        sentryEsbuildPlugin({
-          org: 'timi-omotayo',
-          project: 'nexino-trigger',
-          authToken: process.env.SENTRY_AUTH_TOKEN,
-        }),
-        { placement: 'last', target: 'deploy' },
-      ),
+      // Uploads the tasks' source maps to the nexino-trigger Sentry project on deploy, so stack
+      // traces show the TypeScript source. Trigger.dev writes the built files itself after
+      // esbuild finishes, so this runs once they're on disk (Sentry's esbuild plugin runs too
+      // early and finds none). Without SENTRY_AUTH_TOKEN it skips the upload.
+      {
+        name: 'sentry-sourcemaps',
+        onBuildComplete: async (context, manifest) => {
+          if (context.target !== 'deploy') return
+          spawnSync('node', ['scripts/sentry-sourcemaps.mjs', manifest.outputPath, 'nexino-trigger'], {
+            stdio: 'inherit',
+          })
+        },
+      },
     ],
   },
 })
