@@ -1,3 +1,4 @@
+import * as Sentry from '@sentry/node'
 import Firecrawl, { type SearchResultWeb } from '@mendable/firecrawl-js'
 import { tool } from 'ai'
 import { z } from 'zod'
@@ -25,10 +26,12 @@ function truncate(value: unknown) {
 }
 
 // Tool errors go back to the model (so it can retry or explain), never to the user verbatim.
-async function safely(run: () => Promise<unknown>) {
+// Sentry gets the tool name and error type only: the message can repeat the query or URL.
+async function safely(tool: string, run: () => Promise<unknown>) {
   try {
     return truncate(await run())
   } catch (err) {
+    Sentry.logger.warn('Tool failed', { tool, error_type: (err as Error)?.name ?? typeof err })
     return `Error: ${(err as Error).message}`
   }
 }
@@ -47,7 +50,7 @@ export const webTools = {
       limit: z.number().int().min(1).max(5).optional().describe('Number of web pages to return (default 5).'),
     }),
     execute: ({ query, limit }) =>
-      safely(async () => {
+      safely('webSearch', async () => {
         const data = await firecrawl().search(query, { limit: limit ?? 5, toolDetail: 'full' })
         return {
           // Without scrape options, web results are plain search hits.
@@ -81,7 +84,7 @@ export const webTools = {
       'webSearch whose snippet is not enough.',
     inputSchema: z.object({ url: z.string().url() }),
     execute: ({ url }) =>
-      safely(async () => {
+      safely('readPage', async () => {
         const doc = await firecrawl().scrape(url, { formats: ['markdown'], onlyMainContent: true })
         return doc.markdown ?? ''
       }),
@@ -99,7 +102,7 @@ export const webTools = {
       inputs: z.record(z.string(), z.unknown()).describe('Inputs for that capability.'),
     }),
     execute: ({ source, capability, inputs }) =>
-      safely(async () => {
+      safely('getLiveData', async () => {
         const res = await firecrawl().scrape({
           alexandria: { provider: source, capability, options: inputs },
         })

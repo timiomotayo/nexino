@@ -1,3 +1,4 @@
+import * as Sentry from '@sentry/node'
 import { Hono } from 'hono'
 import { forwardToAgent, gateMessage, isSameSecret, requireEnv } from './gate.js'
 
@@ -20,6 +21,7 @@ const telegram = new Hono()
 telegram.post('/webhook', async (c) => {
   // Telegram echoes the secret_token passed to setWebhook in this header.
   if (!isSameSecret(c.req.header('X-Telegram-Bot-Api-Secret-Token'), requireEnv('TELEGRAM_WEBHOOK_SECRET'))) {
+    Sentry.logger.warn('Webhook rejected', { platform: 'telegram', reason: 'wrong_header' })
     return c.text('Unauthorized', 401)
   }
 

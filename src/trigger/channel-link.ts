@@ -1,3 +1,4 @@
+import * as Sentry from '@sentry/node'
 import { idempotencyKeys, logger, task, wait } from '@trigger.dev/sdk'
 import { db } from '../db/index.js'
 import { channelIdentifiers } from '../db/schema.js'
@@ -43,6 +44,8 @@ export const channelLink = task({
       withButton ? { text: 'Connect account', url: link } : undefined,
     )
 
+    Sentry.logger.info('Sign-in link sent', { platform: chat.platform })
+
     const outcome = await waitForApproval(auth.device_code, auth.interval, auth.expires_in)
 
     if (outcome.status === 'approved') {
@@ -55,6 +58,8 @@ export const channelLink = task({
           set: { clerkUserId: outcome.clerkUserId, linkedAt: new Date() },
         })
       logger.info('Linked account', { platform: chat.platform, clerkUserId: outcome.clerkUserId })
+      Sentry.setUser({ id: outcome.clerkUserId })
+      Sentry.logger.info('Account linked', { platform: chat.platform })
       await sendNotice(
         chat,
         outcome.email
@@ -66,6 +71,7 @@ export const channelLink = task({
 
     // Let the user's next message start a fresh attempt straight away, instead of waiting
     // for this run's idempotency key to expire.
+    Sentry.logger.info('Sign-in not completed', { platform: chat.platform, reason: outcome.status })
     await idempotencyKeys.reset('channel-link', idempotencyKey, { scope: 'global' })
     await sendNotice(
       chat,

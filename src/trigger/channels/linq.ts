@@ -1,3 +1,4 @@
+import * as Sentry from '@sentry/node'
 import { webhooks } from '@trigger.dev/sdk'
 import { chat } from '@trigger.dev/sdk/ai'
 import {
@@ -80,8 +81,10 @@ export const linqChannel = chat.channels.custom({
         const data = await readSharedFile(file)
         ref = await sendLinqFile(chatId, { data, filename: file.filename })
         if (file.caption) await sendLinqText(chatId, file.caption)
+        Sentry.logger.info('File sent', { platform: 'linq', bytes: data.byteLength })
       } catch (err) {
         console.error(`Sending ${file.filename} failed: ${(err as Error).message}`)
+        Sentry.captureException(err, { tags: { platform: 'linq', operation: 'send_file' } })
         await sendLinqText(chatId, `Sorry, I couldn't send ${file.filename}. Please ask me again.`).catch(() => {})
       }
     }

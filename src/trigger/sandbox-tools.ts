@@ -1,7 +1,9 @@
+import * as Sentry from '@sentry/node'
 import { Daytona, type DaytonaV0Client } from '@daytona/sdk'
 import { tool } from 'ai'
 import { z } from 'zod'
 import { downloadUserFile } from '../messaging/index.js'
+import { platformIn } from '../observability/run-context.js'
 
 // A per-chat Daytona sandbox (an isolated Linux computer) where the agent works on files:
 // it loads what the user sent, runs commands and scripts, and shares results back.
@@ -70,6 +72,7 @@ async function withSandbox<T>(chatId: string, work: (sandbox: Sandbox) => Promis
       sandboxes.delete(chatId)
       throw err
     }
+    Sentry.logger.info('Workspace started', { platform: platformIn(chatId), replaced: fresh })
   }
   return { result: await work(sandbox), fresh }
 }
@@ -82,7 +85,10 @@ function truncate(text: string) {
     : text
 }
 
-function errorResult(err: unknown) {
+// The message goes back to the model only. Sentry gets the tool name and error type: the
+// message can repeat file names or command output.
+function errorResult(tool: string, err: unknown) {
+  Sentry.logger.warn('Tool failed', { tool, error_type: (err as Error)?.name ?? typeof err })
   return { ok: false as const, error: (err as Error).message }
 }
 
@@ -109,7 +115,7 @@ export function sandboxTools(chatId: string) {
           )
           return { ok: true, path, bytes: data.byteLength, ...(fresh && { note: RESET_NOTE }) }
         } catch (err) {
-          return errorResult(err)
+          return errorResult('loadFile', err)
         }
       },
     }),
@@ -134,7 +140,7 @@ export function sandboxTools(chatId: string) {
             ...(fresh && { note: RESET_NOTE }),
           }
         } catch (err) {
-          return errorResult(err)
+          return errorResult('runCommand', err)
         }
       },
     }),
@@ -151,7 +157,7 @@ export function sandboxTools(chatId: string) {
           )
           return { ok: true, path, ...(fresh && { note: RESET_NOTE }) }
         } catch (err) {
-          return errorResult(err)
+          return errorResult('writeFile', err)
         }
       },
     }),
@@ -181,7 +187,7 @@ export function sandboxTools(chatId: string) {
             ...(caption && { caption }),
           }
         } catch (err) {
-          return errorResult(err)
+          return errorResult('shareFile', err)
         }
       },
     }),

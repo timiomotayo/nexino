@@ -1,9 +1,11 @@
 import { openai } from '@ai-sdk/openai'
+import * as Sentry from '@sentry/node'
 import { chat, defaultStorage } from '@trigger.dev/sdk/ai'
 import { stepCountIs, type UIMessage } from 'ai'
 import { linqChannel } from './channels/linq.js'
 import { notifySender } from './channels/shared.js'
 import { telegramChannel } from './channels/telegram.js'
+import { clerkUserIdIn, platformIn, runContext } from '../observability/run-context.js'
 import { SANDBOX_TOOLS_INSTRUCTIONS, sandboxTools } from './sandbox-tools.js'
 import { WEB_TOOLS_INSTRUCTIONS, webTools } from './web-tools.js'
 
@@ -43,10 +45,42 @@ export const nexinoAgent = chat.agent({
   // "/new": clear the whole history (including the command itself) before run(), and
   // confirm directly, since no model reply is generated for it.
   onTurnStart: async ({ chatId, uiMessages }) => {
+    // Errors during this turn (model calls, tools, file sends) count toward this person in
+    // Sentry's Users column. Only the Clerk id is sent.
+    const clerkUserId = clerkUserIdIn(chatId)
+    Sentry.setUser(clerkUserId ? { id: clerkUserId } : null)
+    // Groups this chat's model calls into one conversation in Sentry's AI agent views.
+    Sentry.setConversationId(chatId)
     if (!isNewChatCommand(uiMessages.at(-1))) return
     chat.history.set([])
     resettingChats.add(chatId)
+    Sentry.logger.info('Chat memory cleared', { platform: platformIn(chatId) })
     await notifySender(uiMessages.at(-1), "Memory cleared. Let's start fresh!").catch(() => {})
+  },
+  // One log line per turn, with the numbers only: no message or reply text. (Token counts
+  // are "usage_*": Sentry scrubs attributes whose names contain "token".)
+  // A failed turn (the model call, a hook) doesn't fail the run: the user gets the channel's
+  // error message and the chat carries on. Report it, since the run itself still succeeds.
+  onTurnComplete: async ({ ctx, chatId, error, turn, usage, finishReason, stopped, responseMessage }) => {
+    const toolNames = (responseMessage?.parts ?? [])
+      .filter((part) => part.type.startsWith('tool-'))
+      .map((part) => part.type.slice('tool-'.length))
+    const attributes = {
+      platform: platformIn(chatId),
+      turn,
+      finish_reason: finishReason ?? 'none',
+      stopped,
+      usage_input: usage?.inputTokens ?? 0,
+      usage_output: usage?.outputTokens ?? 0,
+      tool_calls: toolNames.length,
+      tools: [...new Set(toolNames)].join(','),
+    }
+    if (error === undefined) {
+      Sentry.logger.info('Agent turn completed', attributes)
+      return
+    }
+    Sentry.logger.error('Agent turn failed', attributes)
+    Sentry.captureException(error, { tags: { ...runContext(ctx).tags, turn } })
   },
   run: async ({ chatId, messages, tools, signal, streamText }) => {
     // Returning nothing skips the model: no reply and nothing added to the history.

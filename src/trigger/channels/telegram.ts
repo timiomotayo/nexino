@@ -1,3 +1,4 @@
+import * as Sentry from '@sentry/node'
 import { webhooks } from '@trigger.dev/sdk'
 import { chat } from '@trigger.dev/sdk/ai'
 import { callTelegram, sendTelegramDocument, TELEGRAM_MAX_DOWNLOAD_BYTES } from '../../messaging/telegram.js'
@@ -115,8 +116,10 @@ export const telegramChannel = chat.channels.custom({
         const data = await readSharedFile(file)
         const sent = await sendTelegramDocument(chatId, { data, filename: file.filename, caption: file.caption })
         ref = String(sent.message_id)
+        Sentry.logger.info('File sent', { platform: 'telegram', bytes: data.byteLength })
       } catch (err) {
         console.error(`Sending ${file.filename} failed: ${(err as Error).message}`)
+        Sentry.captureException(err, { tags: { platform: 'telegram', operation: 'send_file' } })
         await callTelegram('sendMessage', {
           chat_id: chatId,
           text: `Sorry, I couldn't send ${file.filename}. Please ask me again.`,

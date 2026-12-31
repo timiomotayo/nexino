@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto'
+import * as Sentry from '@sentry/node'
 import { idempotencyKeys, tasks } from '@trigger.dev/sdk'
 import { and, eq } from 'drizzle-orm'
 import { db } from '../db/index.js'
@@ -37,12 +38,21 @@ export async function gateMessage(options: {
 }) {
   const { externalUserId, chat, forward } = options
   const clerkUserId = await clerkUserIdFor(chat.platform, externalUserId)
+  // Errors in the rest of this request count toward this person in Sentry's Users column.
+  // Only the Clerk id is sent: no phone number, email or name.
+  if (clerkUserId) Sentry.setUser({ id: clerkUserId })
+  // One log line per message: what the gate decided, never the message itself.
+  const log = (outcome: 'sign_in_started' | 'forwarded' | 'upgrade_prompted') =>
+    Sentry.logger.info('Message gated', { platform: chat.platform, outcome })
   if (!clerkUserId) {
     await startLinking(externalUserId, chat)
+    log('sign_in_started')
   } else if (await hasProPlan(clerkUserId)) {
     await forward(clerkUserId)
+    log('forwarded')
   } else {
     await sendUpgradeLink(chat)
+    log('upgrade_prompted')
   }
 }
 
